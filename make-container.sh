@@ -40,7 +40,7 @@ tread() {
     if [ -t 0 ]; then
         read "$@"
     else
-        read "$@" </dev/tty 2>/dev/null || read "$@"
+        read "$@" 2>/dev/null </dev/tty || read "$@"
     fi
 }
 
