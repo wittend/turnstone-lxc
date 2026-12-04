@@ -40,11 +40,26 @@ Installs a complete **single-node cluster** natively (no Docker):
   style menu that creates the LXC itself — template picker, storage + size,
   RAM/cores, unprivileged, network — then boots it and drops the installer in.
 
+## Files in this repo
+
+```
+turnstone-lxc/
+├── turnstone-lxc.sh     # in-container installer menu (the deliverable)
+├── make-container.sh    # host-side PVE container creator (companion)
+├── requirements.md      # goals / constraints / non-goals
+├── CHANGELOG.md
+├── LICENSE              # MIT
+├── CODE_OF_CONDUCT.md
+└── tests/
+    ├── smoke.sh         # bash -n + shellcheck + menu-EOF regression (no root needed)
+    └── README.md
+```
+
 ## File layout
 
 ```
 /opt/turnstone-venv/                          Python 3.13 venv
-/etc/turnstone/config.toml                    secrets + DB config (0600)
+/etc/turnstone/config.toml                    secrets + DB config (0640 root:turnstone)
 /etc/turnstone/lxc-install.env                installer state (ports, node id)
 /etc/systemd/system/turnstone.slice           shared memory/task budget
 /etc/systemd/system/turnstone-console.service

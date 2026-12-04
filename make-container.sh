@@ -209,7 +209,7 @@ ART
     echo -e "   ${GREEN}0${NC}) Exit"
     echo
     local choice
-    tread -r -p "$(echo -e "${BLUE}Enter choice [0-2]: ${NC}")" choice
+    tread -r -p "$(echo -e "${BLUE}Enter choice [0-2]: ${NC}")" choice || { echo; exit 0; }  # EOF: not interactive
     case "$choice" in
         1) check_root
            pick_template
