@@ -5,6 +5,10 @@
 # Creates the LXC container that will run Turnstone, on a Proxmox VE host.
 # Run as ROOT on the PVE host (it needs pct + pvesm):
 #
+#   # One-liner (from a terminal on the PVE host; needs sudo):
+#   curl -fsSL https://raw.githubusercontent.com/wittend/turnstone-lxc/main/make-container.sh | sudo bash
+#
+#   ...or the classic way:
 #   scp make-container.sh turnstone-lxc.sh pve:~/
 #   ssh pve
 #   sudo bash ~/make-container.sh
@@ -15,7 +19,8 @@
 # for the in-container installer menu.
 #
 # Requires: Proxmox VE (pct, pvesm), an SSH client, and turnstone-lxc.sh
-# in the same directory as this script (for the copy-in step).
+# in the same directory as this script (for the copy-in step; fetched
+# automatically from GitHub when run via the curl one-liner).
 #
 set -o pipefail
 
@@ -26,13 +31,26 @@ ok()   { echo -e "${GREEN}[+] $*${NC}"; }
 warn() { echo -e "${YELLOW}[!] $*${NC}"; }
 die()  { err "$*"; exit 1; }
 
+# Read one line of interactive input. When stdin is the terminal, read
+# from it (and from piped answers when testing); otherwise — e.g.
+# when this script itself was piped in via `curl | bash` — read
+# from the controlling terminal so the menu can still talk to you.
+tread() {
+    # shellcheck disable=SC2162  # callers always pass -r
+    if [ -t 0 ]; then
+        read "$@"
+    else
+        read "$@" </dev/tty 2>/dev/null || read "$@"
+    fi
+}
+
 prompt() { # prompt VAR "Question" [default]
     local __var="$1" __question="$2" __default="${3:-}" __input
     if [ -n "$__default" ]; then
-        read -r -p "$(echo -e "${YELLOW}?> ${__question} [${__default}]: ${NC}")" __input
+        tread -r -p "$(echo -e "${YELLOW}?> ${__question} [${__default}]: ${NC}")" __input
         printf -v "$__var" '%s' "${__input:-$__default}"
     else
-        read -r -p "$(echo -e "${YELLOW}?> ${__question}: ${NC}")" __input
+        tread -r -p "$(echo -e "${YELLOW}?> ${__question}: ${NC}")" __input
         printf -v "$__var" '%s' "$__input"
     fi
 }
@@ -106,7 +124,7 @@ create_container() {
     prompt NAMESERVER "Nameservers (space separated)" "1.1.1.1 8.8.8.8"
     prompt SEARCHDOM  "Search domain (optional)" ""
 
-    local args=(create "$VMID" "${TEMPLATE_STORE}:vztmpl/${TEMPLATE_NAME}")
+    local args=(create "$VMID" "${TEMPLATE_STORE}:vztmpl/${TEMPLATE_NAME}") confirm=""
     args+=(--hostname "$HOSTNAME")
     args+=(--memory "$MEMORY" --cores "$CORES")
     case "$IP" in
@@ -125,7 +143,7 @@ create_container() {
 
     echo
     info "pct ${args[*]}"
-    read -r -p "$(echo -e "${YELLOW}?> Create it? [Y/n]: ${NC}")" confirm
+    tread -r -p "$(echo -e "${YELLOW}?> Create it? [Y/n]: ${NC}")" confirm
     [ "${confirm,,}" = "n" ] && die "Aborted."
     pct "${args[@]}" || die "pct create failed."
     ok "Container ${VMID} (${HOSTNAME}) created."
@@ -144,7 +162,7 @@ wait_for_ip() {
 
 inject_key() {
     local choice keyfile
-    read -r -p "$(echo -e "${YELLOW}?> Inject an SSH public key into the container root? [Y/n]: ${NC}")" choice
+    tread -r -p "$(echo -e "${YELLOW}?> Inject an SSH public key into the container root? [Y/n]: ${NC}")" choice
     [ "${choice,,}" = "n" ] && return 0
     prompt keyfile "Path to public key (on THIS host)" "${HOME}/.ssh/id_ed25519.pub"
     [ -r "$keyfile" ] || die "Cannot read ${keyfile}."
@@ -157,7 +175,14 @@ inject_key() {
 }
 
 copy_installer() {
-    [ -r "$INSTALLER" ] || { warn "turnstone-lxc.sh not found next to this script — copy it in manually later."; return 0; }
+    # When piped in via curl there is no sibling file — fetch it from GitHub.
+    if [ ! -r "$INSTALLER" ]; then
+        local url="https://raw.githubusercontent.com/wittend/turnstone-lxc/main/turnstone-lxc.sh"
+        info "Fetching turnstone-lxc.sh from GitHub..."
+        INSTALLER="$(mktemp /tmp/turnstone-lxc.sh.XXXXXX)"
+        curl -fsSL "$url" -o "$INSTALLER" \
+            || { warn "Could not fetch the installer — copy it in manually later."; return 0; }
+    fi
     info "Copying turnstone-lxc.sh into the container..."
     pct exec "$VMID" -- sh -c 'cat > /root/turnstone-lxc.sh && chmod +x /root/turnstone-lxc.sh' < "$INSTALLER" \
         || die "Could not copy the installer in."
@@ -166,6 +191,7 @@ copy_installer() {
 
 main_menu() {
     clear
+    local again=""
     echo -e "${BLUE}"
     cat <<'ART'
    ___ _  _ _  _ _ _   ___ _  _ ___  ___   ___  _  _
@@ -181,7 +207,7 @@ ART
     echo -e "   ${GREEN}0${NC}) Exit"
     echo
     local choice
-    read -r -p "$(echo -e "${BLUE}Enter choice [0-2]: ${NC}")" choice
+    tread -r -p "$(echo -e "${BLUE}Enter choice [0-2]: ${NC}")" choice
     case "$choice" in
         1) check_root
            pick_template
@@ -198,12 +224,12 @@ ART
            echo -e "  ${BLUE}bash turnstone-lxc.sh${NC} ${GREEN}# in-container installer menu${NC}"
            echo -e "============================================================"
            echo
-           read -r -p "$(echo -e "${BLUE}Press Enter to return to menu (or 'q' to quit): ${NC}")" again
+           tread -r -p "$(echo -e "${BLUE}Press Enter to return to menu (or 'q' to quit): ${NC}")" again
            [ "$again" = "q" ] && exit 0
            main_menu
            ;;
         2) check_root; list_templates | sed 's/\t/  /' | sed 's/^/   /'
-           read -r -p "$(echo -e "${BLUE}Press Enter to return to menu: ${NC}")" _
+           tread -r -p "$(echo -e "${BLUE}Press Enter to return to menu: ${NC}")" _
            main_menu
            ;;
         0) echo -e "\n${GREEN}Goodbye!${NC}\n"; exit 0 ;;

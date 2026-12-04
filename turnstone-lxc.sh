@@ -84,14 +84,27 @@ have_systemd() { [ -d /run/systemd/system ]; }
 
 installed() { [ -x "${APP_VENV}/bin/turnstone-server" ]; }
 
+# Read one line of interactive input. When stdin is the terminal, read
+# from it (and from piped answers when testing); otherwise — e.g.
+# when this script itself was piped in via `curl | bash` — read
+# from the controlling terminal so the menu can still talk to you.
+tread() {
+    # shellcheck disable=SC2162  # callers always pass -r
+    if [ -t 0 ]; then
+        read "$@"
+    else
+        read "$@" </dev/tty 2>/dev/null || read "$@"
+    fi
+}
+
 prompt() {
     # prompt VAR "Question" [default]
     local __var="$1" __question="$2" __default="${3:-}" __input
     if [ -n "$__default" ]; then
-        read -r -p "$(echo -e "${YELLOW}?> ${__question} [${__default}]: ${NC}")" __input
+        tread -r -p "$(echo -e "${YELLOW}?> ${__question} [${__default}]: ${NC}")" __input
         printf -v "$__var" '%s' "${__input:-$__default}"
     else
-        read -r -p "$(echo -e "${YELLOW}?> ${__question}: ${NC}")" __input
+        tread -r -p "$(echo -e "${YELLOW}?> ${__question}: ${NC}")" __input
         printf -v "$__var" '%s' "$__input"
     fi
 }
@@ -513,14 +526,14 @@ create_services() {
 }
 
 create_first_admin() {
-    local choice username name password
-    read -r -p "$(echo -e "${YELLOW}?> Create the first admin user now? [Y/n]: ${NC}")" choice
+    local choice username name password password2
+    tread -r -p "$(echo -e "${YELLOW}?> Create the first admin user now? [Y/n]: ${NC}")" choice
     [ "${choice,,}" = "n" ] && { info "Skipped — you can create one later with: ${APP_VENV}/bin/turnstone-admin create-admin"; return 0; }
     prompt_required username "Admin username"
     prompt name "Display name" "$username"
     while true; do
-        read -r -s -p "$(echo -e "${YELLOW}?> Admin password: ${NC}")" password; echo
-        read -r -s -p "$(echo -e "${YELLOW}?> Confirm password: ${NC}")" password2; echo
+        tread -r -s -p "$(echo -e "${YELLOW}?> Admin password: ${NC}")" password; echo
+        tread -r -s -p "$(echo -e "${YELLOW}?> Confirm password: ${NC}")" password2; echo
         [ -n "$password" ] && [ "$password" = "$password2" ] && break
         warn "Passwords empty or do not match — try again."
     done
@@ -635,7 +648,7 @@ logs() {
     echo
     journalctl -u turnstone-console.service -u turnstone-server.service -n 100 --no-pager -l
     echo
-    read -r -p "$(echo -e "${YELLOW}?> Follow logs live? [y/N]: ${NC}")" choice
+    tread -r -p "$(echo -e "${YELLOW}?> Follow logs live? [y/N]: ${NC}")" choice
     if [ "${choice,,}" = "y" ]; then
         journalctl -u turnstone-console.service -u turnstone-server.service -f
     fi
@@ -660,7 +673,7 @@ update() {
         return 0
     fi
     local choice
-    read -r -p "$(echo -e "${YELLOW}?> Update ${APP_NAME} to ${latest}? [Y/n]: ${NC}")" choice
+    tread -r -p "$(echo -e "${YELLOW}?> Update ${APP_NAME} to ${latest}? [Y/n]: ${NC}")" choice
     [ "${choice,,}" = "n" ] && { info "Update cancelled."; return 0; }
     setup_venv "$latest"
     write_units
@@ -675,13 +688,13 @@ uninstall() {
     echo
     warn "This will remove the ${APP_NAME} services, venv and config."
     local answer
-    read -r -p "$(echo -e "${YELLOW}?> Type 'yes' to continue: ${NC}")" answer
+    tread -r -p "$(echo -e "${YELLOW}?> Type 'yes' to continue: ${NC}")" answer
     [ "$answer" = "yes" ] || { info "Uninstall cancelled."; return 0; }
 
     local remove_data="n"
     if [ -d "$STATE_DIR" ]; then
         warn "Data in ${STATE_DIR} (SQLite database, workstream history) will be DELETED."
-        read -r -p "$(echo -e "${YELLOW}?> Remove data too? [y/N]: ${NC}")" remove_data
+        tread -r -p "$(echo -e "${YELLOW}?> Remove data too? [y/N]: ${NC}")" remove_data
     fi
 
     info "Stopping and disabling services..."
@@ -738,7 +751,7 @@ main_menu() {
     echo -e "   ${GREEN}9${NC}) Uninstall ${APP_NAME}"
     echo -e "   ${GREEN}0${NC}) Exit"
     echo
-    read -r -p "$(echo -e "${BLUE}Enter choice [0-9]: ${NC}")" choice || { echo; exit 0; }  # EOF: not interactive
+    tread -r -p "$(echo -e "${BLUE}Enter choice [0-9]: ${NC}")" choice || { echo; exit 0; }  # EOF: not interactive
     case "$choice" in
         1) run_install; back_to_menu "Install" ;;
         2) update;  back_to_menu "Update" ;;
@@ -757,7 +770,7 @@ main_menu() {
 back_to_menu() {
     echo
     local answer
-    read -r -p "$(echo -e "${BLUE}Press Enter to return to menu (or 'q' to quit): ${NC}")" answer || exit 0  # EOF
+    tread -r -p "$(echo -e "${BLUE}Press Enter to return to menu (or 'q' to quit): ${NC}")" answer || exit 0  # EOF
     if [ "$answer" = "q" ] || [ "$answer" = "Q" ]; then
         echo -e "\n${GREEN}Goodbye!${NC}\n"
         exit 0
