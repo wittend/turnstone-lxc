@@ -61,6 +61,12 @@ Debian 12+ or Ubuntu 22.04+, ~2 GB RAM, ~2 GB disk (Python venv + DB).
 
 ### Proxmox VE — the easy way (recommended)
 
+**One-liner** (on the PVE host, needs sudo):
+```bash
+curl -fsSL https://raw.githubusercontent.com/wittend/turnstone-lxc/main/make-container.sh | sudo bash
+```
+
+**...or the classic way:**
 ```bash
 scp make-container.sh turnstone-lxc.sh pve:~/
 ssh pve
@@ -123,11 +129,13 @@ Either way you want an interactive root shell — the installer runs as root.
 From the container:
 
 ```bash
-curl -fsSL https://<you>/turnstone-lxc.sh | bash
+curl -fsSL https://raw.githubusercontent.com/wittend/turnstone-lxc/main/turnstone-lxc.sh | bash
 ```
 
 or copy `turnstone-lxc.sh` in and run `bash turnstone-lxc.sh`. Direct
-(non-interactive) actions also work: `bash turnstone-lxc.sh install|update|status|…`.
+(non-interactive) actions also work: `bash turnstone-lxc.sh install|update|status|…`
+— and when piped, `curl -fsSL …/turnstone-lxc.sh | bash -s -- status`.
+Interactive prompts read from the terminal even when the script is piped in.
 
 The installer asks for:
 
