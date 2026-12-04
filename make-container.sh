@@ -39,8 +39,10 @@ tread() {
     # shellcheck disable=SC2162  # callers always pass -r
     if [ -t 0 ]; then
         read "$@"
+    elif ( : </dev/tty ) 2>/dev/null; then
+        read "$@" </dev/tty
     else
-        read "$@" 2>/dev/null </dev/tty || read "$@"
+        read "$@"
     fi
 }
 
